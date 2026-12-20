@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>精准抽奖模拟器 · 无偏概率版</title>
+  <meta name="description" content="基于整数权重、Web Crypto 与拒绝采样的精准抽奖模拟器，支持自定义奖池、十连抽、批量概率验证与卡方拟合检验。">
+  <meta name="theme-color" content="#111729">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="抽奖模拟器">
+  <!-- PWA_HEAD_START -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <!-- PWA_HEAD_END -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-glow page-glow-a" aria-hidden="true"></div>
+  <div class="page-glow page-glow-b" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48">
+            <path d="M24 4.5l4.6 12.9L42 22l-13.4 4.6L24 39.5l-4.6-12.9L6 22l13.4-4.6L24 4.5z" fill="currentColor"/>
+            <circle cx="24" cy="22" r="4.8" fill="#fff7e4"/>
+          </svg>
+        </div>
+        <div>
+          <p class="eyebrow">LUCKY LAB · 精确概率版</p>
+          <h1>抽奖模拟器</h1>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <div class="topbar-actions">
+          <span class="entropy-badge" id="entropyBadge"><i></i><span id="entropyText">Web Crypto · 无偏抽样</span></span>
+          <button class="install-btn" id="installBtn" type="button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>安装到手机</span>
+          </button>
+        </div>
+        <span class="topbar-note">所有抽取按整数权重执行，百分比仅用于显示</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-panel" aria-labelledby="stageTitle">
+        <div class="stage-head">
+          <div>
+            <p class="eyebrow eyebrow-gold">LIVE DRAW</p>
+            <h2 id="stageTitle">转动概率转盘</h2>
+          </div>
+          <div class="stage-stats">
+            <div class="stat"><span>奖项</span><strong id="statPrizes">5</strong></div>
+            <div class="stat"><span>总权重</span><strong id="statWeight">100</strong></div>
+            <div class="stat"><span>已抽</span><strong id="statDraws">0</strong></div>
+          </div>
+        </div>
+
+        <div class="wheel-stage" id="wheelStage" role="button" tabindex="0" aria-label="点击抽取一次">
+          <canvas id="wheelCanvas" class="wheel-canvas" aria-hidden="true"></canvas>
+          <svg class="wheel-pointer" viewBox="0 0 44 58" aria-hidden="true">
+            <path d="M22 55 L4 16 Q2.5 11 8 11 H36 Q41.5 11 40 16 Z" fill="#f4c35a" stroke="#fff7e1" stroke-width="2.2" stroke-linejoin="round"/>
+            <circle cx="22" cy="11.5" r="4" fill="#121727"/>
+          </svg>
+          <div class="wheel-hub" aria-hidden="true">
+            <span class="hub-mark">抽</span>
+            <span class="hub-sub">LUCKY</span>
+          </div>
+        </div>
+
+        <p class="wheel-hint">点击转盘或下方按钮抽取 · 每次使用完全相同的概率</p>
+        <div class="wheel-legend" id="wheelLegend" aria-label="当前奖池概率分布"></div>
+
+        <div class="result-card" id="resultCard" aria-live="polite">
+          <div class="result-top">
+            <span class="result-label">本次结果</span>
+            <span class="result-index" id="resultIndex">—</span>
+          </div>
+          <div class="result-body">
+            <span class="result-swatch" id="resultSwatch"></span>
+            <strong class="result-name" id="resultName">等待抽取</strong>
+          </div>
+          <p class="result-meta" id="resultMeta">点击转盘或「抽一次」开始</p>
+        </div>
+
+        <div class="stage-actions">
+          <button class="btn btn-primary" id="drawBtn" type="button">
+            <span class="btn-icon" aria-hidden="true">✦</span>
+            <span id="drawBtnLabel">抽一次</span>
+          </button>
+          <button class="btn btn-ghost" id="tenBtn" type="button">
+            <span class="btn-icon" aria-hidden="true">✦×10</span>
+            <span>十连抽</span>
+          </button>
+        </div>
+        <p class="independent-note">独立抽取 · 无保底 · 无隐藏修正</p>
+
+        <div class="stage-history">
+          <div class="history-head">
+            <span class="section-label">最近结果</span>
+            <button class="text-btn" id="clearHistoryBtn" type="button">清空记录</button>
+          </div>
+          <div class="history-list" id="historyList">
+            <span class="history-empty">尚无记录</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel config-panel" id="configPanel" aria-labelledby="configTitle">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">POOL SETUP</p>
+            <h2 id="configTitle">奖池配置</h2>
+          </div>
+          <button class="mini-btn" id="resetBtn" type="button">恢复示例</button>
+        </div>
+        <p class="panel-desc">权重越高，抽中概率越大。总权重实时归一化，不需要手动凑满 100。</p>
+
+        <div class="pool-total">
+          <div>
+            <span class="pool-label">总权重</span>
+            <strong id="totalWeight">100</strong>
+          </div>
+          <span class="status-chip" id="poolState">已归一化</span>
+        </div>
+
+        <div class="config-error" id="configError" role="alert" hidden></div>
+        <ul class="prize-list" id="prizeList"></ul>
+
+        <button class="add-prize-btn" id="addPrizeBtn" type="button">
+          <span aria-hidden="true">＋</span>
+          添加奖项
+        </button>
+
+        <p class="grand-hint">
+          <span aria-hidden="true">★</span>
+          点击奖项旁的星标可设置「大奖」，抽中时弹出祝贺窗口。
+        </p>
+
+        <p class="formula-note">
+          <code>P(i) = 权重<sub>i</sub> ÷ 总权重</code>
+          <span>最多 24 个奖项，总权重上限 10 亿。</span>
+        </p>
+      </aside>
+    </main>
+
+    <section class="panel lab-panel" aria-labelledby="labTitle">
+      <div class="lab-head">
+        <div class="lab-copy">
+          <p class="eyebrow">PROBABILITY CHECK</p>
+          <h2 id="labTitle">概率验证实验室</h2>
+          <p class="panel-desc">用当前奖池独立抽取一批样本，对比理论概率与观测频率，并做 χ² 拟合优度检验。验证抽样不计入上方抽奖记录。</p>
+        </div>
+        <div class="lab-controls">
+          <div class="sample-options" id="sampleOptions" role="group" aria-label="样本量">
+            <button class="sample-btn" type="button" data-sample="10000" aria-pressed="false">1 万</button>
+            <button class="sample-btn is-active" type="button" data-sample="100000" aria-pressed="true">10 万</button>
+            <button class="sample-btn" type="button" data-sample="1000000" aria-pressed="false">100 万</button>
+          </div>
+          <button class="btn btn-dark" id="runVerifyBtn" type="button">
+            <span class="btn-icon" aria-hidden="true">▷</span>
+            <span id="runVerifyLabel">运行验证</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="verify-progress" id="verifyProgress" hidden>
+        <div class="progress-meta">
+          <span id="verifyProgressText">正在模拟…</span>
+          <span id="verifyProgressPct">0%</span>
+        </div>
+        <div class="progress-track"><span id="verifyProgressBar"></span></div>
+      </div>
+
+      <div class="verify-empty" id="verifyEmpty">
+        <div class="verify-empty-mark" aria-hidden="true">χ²</div>
+        <strong>尚未运行验证</strong>
+        <span>选择样本量后点击「运行验证」。样本越大，观测频率通常越接近理论概率。</span>
+      </div>
+
+      <div class="verify-results" id="verifyResults" hidden>
+        <div class="verify-summary" id="verifySummary" aria-live="polite">
+          <div class="summary-main">
+            <span class="summary-pill" id="summaryPill">等待运行</span>
+            <p class="summary-text" id="summaryText"></p>
+          </div>
+          <div class="summary-stats">
+            <div><span>样本量</span><strong id="summaryN">—</strong></div>
+            <div><span>χ²</span><strong id="summaryChi">—</strong></div>
+            <div><span>自由度</span><strong id="summaryDf">—</strong></div>
+            <div><span>p 值</span><strong id="summaryP">—</strong></div>
+          </div>
+        </div>
+        <p class="verify-meta" id="verifyMeta"></p>
+        <p class="table-scroll-hint" aria-hidden="true">左右滑动查看完整表格 →</p>
+        <div class="table-wrap" tabindex="0" aria-label="验证结果表格，可横向滚动">
+          <table class="verify-table">
+            <thead>
+              <tr>
+                <th scope="col">奖项</th>
+                <th scope="col">理论概率</th>
+                <th scope="col">期望次数</th>
+                <th scope="col">实际次数</th>
+                <th scope="col">观测频率</th>
+                <th scope="col">偏差（百分点）</th>
+              </tr>
+            </thead>
+            <tbody id="verifyTbody"></tbody>
+          </table>
+        </div>
+        <p class="verify-footnote" id="verifyFootnote"></p>
+      </div>
+    </section>
+
+    <section class="accuracy" aria-labelledby="accuracyTitle">
+      <div class="section-heading">
+        <p class="eyebrow">WHY IT IS ACCURATE</p>
+        <h2 id="accuracyTitle">概率为什么是准的</h2>
+      </div>
+      <div class="accuracy-grid">
+        <article class="accuracy-card">
+          <span class="accuracy-no">01</span>
+          <h3>整数权重，不漂移</h3>
+          <p>每个奖项的概率严格等于 <code>w<sub>i</sub> / Σw</code>，抽样过程只使用整数累加，不用浮点比例反复修正。</p>
+        </article>
+        <article class="accuracy-card">
+          <span class="accuracy-no">02</span>
+          <h3>拒绝采样，无取模偏差</h3>
+          <p>用 <code>crypto.getRandomValues</code> 生成 32 位无符号整数，再丢弃尾部无法整除的区间，避免 <code>%</code> 取模带来的轻微偏向。</p>
+        </article>
+        <article class="accuracy-card">
+          <span class="accuracy-no">03</span>
+          <h3>独立同分布，可检验</h3>
+          <p>每次抽取都从同一个概率分布重新取样；没有保底、冷却或隐藏权重。批量验证使用 χ² 拟合检验给出可复核的统计结果。</p>
+        </article>
+      </div>
+      <div class="accuracy-note">
+        <strong>关于显示精度</strong>
+        <p>界面百分比通常保留至多 4 位小数；极小的概率会保留 4 位有效数字或使用科学计数法。百分比仅用于显示，实际抽取按整数权重精确执行。显示值四舍五入后相加可能略有出入。</p>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>本地运行 · 无需联网 · 随机数由浏览器生成</span>
+      <span>概率是理论值，短期结果总会有随机波动。</span>
+    </footer>
+  </div>
+
+  <dialog class="ten-dialog" id="tenDialog" aria-labelledby="tenTitle">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow eyebrow-gold">TEN INDEPENDENT DRAWS</p>
+          <h2 id="tenTitle">十连结果</h2>
+        </div>
+        <button class="icon-btn dialog-close" id="tenCloseBtn" type="button" aria-label="关闭结果">×</button>
+      </div>
+      <p class="dialog-sub">10 次独立抽取，按顺序展示；每一次都使用相同的当前概率，没有保底或隐藏修正。</p>
+      <div class="ten-grid" id="tenGrid" aria-live="polite"></div>
+      <div class="dialog-foot">
+        <span id="tenCaption">—</span>
+        <button class="btn btn-dark btn-small" id="tenAgainBtn" type="button">再抽 10 次</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="grand-dialog" id="grandDialog" aria-labelledby="grandTitle" aria-describedby="grandLead">
+    <div class="grand-card">
+      <div class="grand-rays" aria-hidden="true"></div>
+      <div class="grand-sparkles" aria-hidden="true">
+        <span>✦</span>
+        <span>✧</span>
+        <span>✦</span>
+        <span>✧</span>
+      </div>
+      <div class="grand-star" aria-hidden="true">★</div>
+      <p class="grand-kicker" id="grandKicker">GRAND PRIZE</p>
+      <h2 id="grandTitle">恭喜中大奖！</h2>
+      <p class="grand-lead" id="grandLead">你抽中了</p>
+      <div class="grand-prizes" id="grandPrizes"></div>
+      <p class="grand-note">每次抽取概率独立 · 结果由随机数决定</p>
+      <button class="btn btn-primary grand-close" id="grandCloseBtn" type="button" autofocus>收下好运</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="lottery-core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
